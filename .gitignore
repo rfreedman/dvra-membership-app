@@ -10,3 +10,5 @@ __pycache__/
 .pytest_cache/
 .deploy-pass
 .idea/
+/.r2-secrets
+/backup/

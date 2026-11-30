@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deploy CGI runtime files to DreamHost via rsync (password auth).
-# Does not transfer SQLite DB, var/, .venv, tests, or .env.
+# Does not transfer SQLite DB, var/, backup/, .r2-secrets, .venv, tests, or .env.
 #
 # Usage:
 #   ./scripts/deploy.sh
@@ -69,6 +69,7 @@ for path in \
   ./requirements.txt \
   ./dvra \
   ./database \
+  ./scripts \
   ./templates \
   ./static
 do
@@ -100,6 +101,7 @@ echo "         to   ${HOST}:${REMOTE}"
 
 "${RSYNC[@]}" --delete ./dvra/      "${HOST}:${REMOTE}/dvra/"
 "${RSYNC[@]}" --delete ./database/  "${HOST}:${REMOTE}/database/"
+"${RSYNC[@]}" --delete ./scripts/   "${HOST}:${REMOTE}/scripts/"
 "${RSYNC[@]}" --delete ./templates/ "${HOST}:${REMOTE}/templates/"
 "${RSYNC[@]}" --delete ./static/    "${HOST}:${REMOTE}/static/"
 "${RSYNC[@]}" ./index.py ./.htaccess ./requirements.txt "${HOST}:${REMOTE}/"
