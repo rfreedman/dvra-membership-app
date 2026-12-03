@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 import sqlite3
 from pathlib import Path
 
@@ -100,7 +101,7 @@ def test_manager_can_use_app_but_not_admin(tmp_path: Path):
     _run("GET", "/login", dsn=dsn)
     conn = sqlite3.connect(db)
     conn.execute(
-        "INSERT INTO managers (username, password_hash) VALUES (?, ?)",
+        "INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'manager')",
         ("mgr", hash_password("mgrpass")),
     )
     conn.commit()
@@ -180,7 +181,7 @@ def _login_readonly(tmp_path: Path, username: str = "viewer", password: str = "v
     _run("GET", "/login", dsn=dsn)
     conn = sqlite3.connect(db)
     conn.execute(
-        "INSERT INTO readonly_users (username, password_hash) VALUES (?, ?)",
+        "INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'readonly')",
         (username, hash_password(password)),
     )
     conn.commit()
@@ -325,12 +326,13 @@ def test_admin_can_create_readonly_user_and_rejects_taken_username(tmp_path: Pat
 
     conn = sqlite3.connect(db)
     row = conn.execute(
-        "SELECT username, display_name FROM readonly_users WHERE username = ?", ("rouser",)
+        "SELECT username, display_name, role FROM users WHERE username = ?", ("rouser",)
     ).fetchone()
     conn.close()
     assert row is not None
     assert row[0] == "rouser"
     assert row[1] == "Viewer"
+    assert row[2] == "readonly"
 
     status, headers, _ = _run(
         "POST",
@@ -385,3 +387,289 @@ def test_readonly_create_with_duplicate_password_fields_still_logs_in(tmp_path: 
     assert b"Members" in body
     assert b">Admin</a>" not in body
     assert b"New member" not in body
+
+
+def test_migration_consolidates_per_role_tables(tmp_path: Path):
+    db = tmp_path / "legacy.sqlite"
+    dsn = "sqlite:" + str(db)
+    conn = sqlite3.connect(db)
+    for create_sql in (
+        """
+        CREATE TABLE admin_users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username VARCHAR(128) NOT NULL,
+            password_hash VARCHAR(256) NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        """
+        CREATE TABLE managers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username VARCHAR(128) NOT NULL,
+            password_hash VARCHAR(256) NOT NULL,
+            display_name VARCHAR(256),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        """
+        CREATE TABLE readonly_users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username VARCHAR(128) NOT NULL,
+            password_hash VARCHAR(256) NOT NULL,
+            display_name VARCHAR(256),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+    ):
+        conn.execute(create_sql)
+    conn.execute(
+        "INSERT INTO admin_users (username, password_hash) VALUES ('root', ?)",
+        (hash_password("rootpw"),),
+    )
+    # Same username in admin_users and managers: admin must win, as authenticate() did.
+    conn.execute(
+        "INSERT INTO admin_users (username, password_hash) VALUES ('shared', ?)",
+        (hash_password("adminpw"),),
+    )
+    conn.execute(
+        "INSERT INTO managers (username, password_hash, display_name) VALUES ('shared', ?, 'Shared Manager')",
+        (hash_password("mgrpw"),),
+    )
+    conn.execute(
+        "INSERT INTO managers (username, password_hash, display_name) VALUES ('mgr', ?, 'Manager Pat')",
+        (hash_password("mgrpw2"),),
+    )
+    conn.execute(
+        "INSERT INTO readonly_users (username, password_hash, display_name) VALUES ('viewer', ?, 'The Viewer')",
+        (hash_password("viewpw"),),
+    )
+    conn.execute("PRAGMA user_version = 14")
+    conn.commit()
+    conn.close()
+
+    status, headers, _ = _run("GET", "/login", dsn=dsn)
+    assert status == 200
+
+    conn = sqlite3.connect(db)
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    rows = {
+        r[0]: (r[1], r[2])
+        for r in conn.execute("SELECT username, role, display_name FROM users")
+    }
+    version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+    conn.close()
+    assert "users" in tables
+    assert "admin_users" not in tables
+    assert "managers" not in tables
+    assert "readonly_users" not in tables
+    assert version == 15
+    assert rows["root"] == ("admin", None)
+    assert rows["shared"] == ("admin", None)
+    assert rows["mgr"] == ("manager", "Manager Pat")
+    assert rows["viewer"] == ("readonly", "The Viewer")
+
+    # Login with a migrated account works and shows its display name in the menu.
+    status, headers, _ = _run("POST", "/login", body="username=viewer&password=viewpw", dsn=dsn)
+    assert status == 303
+    sid = _session_id(headers)
+    status, headers, body = _run("GET", "/", cookie=f"dvra_session={sid}", dsn=dsn)
+    assert status == 200
+    assert b"The Viewer" in body
+
+
+def test_pre_consolidation_session_is_treated_as_logged_out(tmp_path: Path):
+    dsn = "sqlite:" + str(tmp_path / "t.sqlite")
+    _run("GET", "/login", dsn=dsn)  # bootstrap schema
+    from dvra import session as sess
+
+    sid = secrets.token_hex(16)
+    sess.save_session(sid, {"role": "admin", "user_id": 1, "username": "admin"})
+    status, headers, _ = _run("GET", "/", cookie=f"dvra_session={sid}", dsn=dsn)
+    assert status == 302
+    assert headers.get("location", "").endswith("/login")
+
+
+def _login_manager_with_display(
+    tmp_path: Path, username: str, display: str | None
+) -> tuple[str, str, Path]:
+    db = tmp_path / "t.sqlite"
+    dsn = "sqlite:" + str(db)
+    _run("GET", "/login", dsn=dsn)
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "INSERT INTO users (username, password_hash, display_name, role) VALUES (?, ?, ?, 'manager')",
+        (username, hash_password("pw12345"), display),
+    )
+    conn.commit()
+    conn.close()
+    status, headers, _ = _run("POST", "/login", body=f"username={username}&password=pw12345", dsn=dsn)
+    assert status == 303
+    return f"dvra_session={_session_id(headers)}", dsn, db
+
+
+def test_user_menu_shows_display_name_then_username(tmp_path: Path):
+    cookie, dsn, _ = _login_manager_with_display(tmp_path, "pmgr", "Pat Manager")
+    status, headers, body = _run("GET", "/", cookie=cookie, dsn=dsn)
+    assert status == 200
+    assert b"Pat Manager" in body
+    assert b"Change Password" in body
+    assert b"Logout" in body
+    assert b'action="/logout"' in body  # Logout still POSTs to /logout
+
+    cookie, dsn, _ = _login_manager_with_display(tmp_path, "baremgr", None)
+    status, headers, body = _run("GET", "/", cookie=cookie, dsn=dsn)
+    assert status == 200
+    assert b"baremgr" in body
+
+
+def test_admin_can_set_display_name_for_self_and_shows_in_menu(tmp_path: Path):
+    db = tmp_path / "t.sqlite"
+    dsn = "sqlite:" + str(db)
+    status, headers, _ = _run("POST", "/login", body="username=admin&password=admin123", dsn=dsn)
+    assert status == 303
+    cookie = f"dvra_session={_session_id(headers)}"
+
+    conn = sqlite3.connect(db)
+    admin_id = int(
+        conn.execute("SELECT id FROM users WHERE username = 'admin' AND role = 'admin'").fetchone()[0]
+    )
+    conn.close()
+
+    status, headers, _ = _run(
+        "POST",
+        f"/admins/{admin_id}/profile",
+        body="display_name=Site+Admin",
+        cookie=cookie,
+        dsn=dsn,
+    )
+    assert status == 303
+    assert "error=" not in headers.get("location", "")
+
+    status, headers, body = _run("GET", "/", cookie=cookie, dsn=dsn)
+    assert status == 200
+    assert b"Site Admin" in body
+
+    # Create-admin form accepts an optional display name too.
+    status, headers, _ = _run(
+        "POST",
+        "/admins/create",
+        body="username=admin2&password=secret1&display_name=Second+Admin",
+        cookie=cookie,
+        dsn=dsn,
+    )
+    assert status == 303
+    assert "error=" not in headers.get("location", "")
+    conn = sqlite3.connect(db)
+    row = conn.execute(
+        "SELECT role, display_name FROM users WHERE username = 'admin2'"
+    ).fetchone()
+    conn.close()
+    assert row is not None
+    assert row[0] == "admin"
+    assert row[1] == "Second Admin"
+
+
+def test_change_password_get_renders_for_all_roles(tmp_path: Path):
+    cookie, dsn, _ = _login_readonly(tmp_path)
+    status, headers, body = _run("GET", "/change-password", cookie=cookie, dsn=dsn)
+    assert status == 200
+    assert b"Confirm new password" in body
+    assert b"Current password" not in body  # existing password is not requested
+
+
+def test_change_password_rejects_empty_and_mismatched(tmp_path: Path):
+    db = tmp_path / "t.sqlite"
+    dsn = "sqlite:" + str(db)
+    _run("GET", "/login", dsn=dsn)
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "INSERT INTO users (username, password_hash, role) VALUES ('mgr', ?, 'manager')",
+        (hash_password("oldpass"),),
+    )
+    conn.commit()
+    conn.close()
+    status, headers, _ = _run("POST", "/login", body="username=mgr&password=oldpass", dsn=dsn)
+    assert status == 303
+    cookie = f"dvra_session={_session_id(headers)}"
+
+    status, headers, body = _run(
+        "POST",
+        "/change-password",
+        body="new_password=&confirm_password=",
+        cookie=cookie,
+        dsn=dsn,
+    )
+    assert status == 400
+    assert b"Enter a new password." in body
+
+    status, headers, body = _run(
+        "POST",
+        "/change-password",
+        body="new_password=newpass1&confirm_password=other2",
+        cookie=cookie,
+        dsn=dsn,
+    )
+    assert status == 400
+    assert b"do not match" in body
+
+    # Old password still authenticates after failed attempts.
+    _run("POST", "/logout", cookie=cookie, dsn=dsn)
+    status, headers, body = _run("POST", "/login", body="username=mgr&password=oldpass", dsn=dsn)
+    assert status == 303
+    assert b"Invalid" not in body
+
+
+def test_change_password_success_updates_login(tmp_path: Path):
+    db = tmp_path / "t.sqlite"
+    dsn = "sqlite:" + str(db)
+    _run("GET", "/login", dsn=dsn)
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "INSERT INTO users (username, password_hash, display_name, role) VALUES ('mgr', ?, 'Pat', 'manager')",
+        (hash_password("oldpass"),),
+    )
+    conn.commit()
+    conn.close()
+    status, headers, _ = _run("POST", "/login", body="username=mgr&password=oldpass", dsn=dsn)
+    assert status == 303
+    cookie = f"dvra_session={_session_id(headers)}"
+
+    status, headers, body = _run(
+        "POST",
+        "/change-password",
+        body="new_password=brandnew9&confirm_password=brandnew9",
+        cookie=cookie,
+        dsn=dsn,
+    )
+    assert status == 200
+    assert b"Password changed." in body
+
+    # Session survives the change; logout then log in with the new password.
+    status, headers, body = _run("GET", "/", cookie=cookie, dsn=dsn)
+    assert status == 200
+    _run("POST", "/logout", cookie=cookie, dsn=dsn)
+    status, headers, body = _run("POST", "/login", body="username=mgr&password=brandnew9", dsn=dsn)
+    assert status == 303
+    status, headers, body = _run("POST", "/login", body="username=mgr&password=oldpass", dsn=dsn)
+    assert status == 200
+    assert b"Invalid username or password" in body
+
+
+def test_readonly_can_change_own_password(tmp_path: Path):
+    cookie, dsn, db = _login_readonly(tmp_path)
+    status, headers, body = _run(
+        "POST",
+        "/change-password",
+        body="new_password=newview9&confirm_password=newview9",
+        cookie=cookie,
+        dsn=dsn,
+    )
+    assert status == 200
+    assert b"Password changed." in body
+
+    _run("POST", "/logout", cookie=cookie, dsn=dsn)
+    status, headers, body = _run(
+        "POST", "/login", body="username=viewer&password=newview9", dsn=dsn
+    )
+    assert status == 303
+    assert b"Invalid" not in body

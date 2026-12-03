@@ -38,6 +38,7 @@ def wrap_html(
     extra_head_html: str = "",
     extra_scripts_html: str = "",
     is_admin: bool = False,
+    user_display_name: str = "",
 ) -> str:
     return render(
         "layout.html",
@@ -45,6 +46,7 @@ def wrap_html(
         content_html=content_html,
         authenticated=authenticated,
         is_admin=is_admin,
+        user_display_name=user_display_name,
         active_nav=active_nav,
         extra_head_html=extra_head_html,
         extra_scripts_html=extra_scripts_html,

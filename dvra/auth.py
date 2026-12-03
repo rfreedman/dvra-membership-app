@@ -15,6 +15,11 @@ ROLE_ADMIN: Role = "admin"
 ROLE_MANAGER: Role = "manager"
 ROLE_READONLY: Role = "readonly"
 
+# Session marker set by apply_login; sessions without it predate the
+# consolidated users table and are treated as logged out (their user_id
+# pointed at a per-role table that no longer exists).
+SESSION_AUTH_VERSION = 2
+
 
 @dataclass(frozen=True)
 class AuthUser:
@@ -24,33 +29,21 @@ class AuthUser:
 
 
 def authenticate(conn: sqlite3.Connection, username: str, password: str) -> AuthUser | None:
-    """Prefer admin_users, then managers, then readonly_users for the same username."""
     user = username.strip()
     if user == "" or password == "":
         return None
-    admin = conn.execute(
-        "SELECT id, password_hash FROM admin_users WHERE username = ? LIMIT 1",
+    row = conn.execute(
+        "SELECT id, password_hash, role FROM users WHERE username = ? LIMIT 1",
         (user,),
     ).fetchone()
-    if admin is not None and verify_password(password, str(admin["password_hash"])):
-        return AuthUser(ROLE_ADMIN, int(admin["id"]), user)
-    manager = conn.execute(
-        "SELECT id, password_hash FROM managers WHERE username = ? LIMIT 1",
-        (user,),
-    ).fetchone()
-    if manager is not None and verify_password(password, str(manager["password_hash"])):
-        return AuthUser(ROLE_MANAGER, int(manager["id"]), user)
-    readonly = conn.execute(
-        "SELECT id, password_hash FROM readonly_users WHERE username = ? LIMIT 1",
-        (user,),
-    ).fetchone()
-    if readonly is not None and verify_password(password, str(readonly["password_hash"])):
-        return AuthUser(ROLE_READONLY, int(readonly["id"]), user)
+    if row is not None and verify_password(password, str(row["password_hash"])):
+        return AuthUser(str(row["role"]), int(row["id"]), user)
     return None
 
 
 def apply_login(session: dict[str, Any], user: AuthUser) -> None:
     session.clear()
+    session["auth_v"] = SESSION_AUTH_VERSION
     session["role"] = user.role
     session["user_id"] = user.user_id
     session["username"] = user.username
@@ -69,19 +62,31 @@ def is_read_only(session: dict[str, Any]) -> bool:
 
 
 def current_role(session: dict[str, Any]) -> Role | None:
+    if session.get("auth_v") != SESSION_AUTH_VERSION:
+        return None
     role = session.get("role")
-    user_id = session.get("user_id")
-    # Explicit non-admin roles always win (never elevate via legacy admin_id).
-    if role == ROLE_MANAGER and user_id is not None:
+    if role == ROLE_MANAGER and session.get("user_id") is not None:
         return ROLE_MANAGER
-    if role == ROLE_READONLY and user_id is not None:
+    if role == ROLE_READONLY and session.get("user_id") is not None:
         return ROLE_READONLY
-    if role == ROLE_ADMIN and user_id is not None:
-        return ROLE_ADMIN
-    # Pre-role sessions stored only admin_id (no role key).
-    if role is None and session.get("admin_id") is not None:
+    if role == ROLE_ADMIN and session.get("user_id") is not None:
         return ROLE_ADMIN
     return None
+
+
+def display_name_for(conn: sqlite3.Connection, session: dict[str, Any]) -> str | None:
+    """Display name for the logged-in user, or None when unset/unknown."""
+    user_id = session.get("user_id")
+    if session.get("auth_v") != SESSION_AUTH_VERSION or user_id is None:
+        return None
+    row = conn.execute(
+        "SELECT display_name FROM users WHERE id = ? LIMIT 1",
+        (int(user_id),),
+    ).fetchone()
+    if row is None:
+        return None
+    dn = row["display_name"]
+    return str(dn).strip() if dn and str(dn).strip() else None
 
 
 def is_admin_path(path: str) -> bool:
@@ -103,6 +108,7 @@ def is_read_only_allowed(method: str, path: str) -> bool:
     return path in (
         "/",
         "/members/session-touch",
+        "/change-password",
         "/reports/payments",
         "/reports/keyholders",
         "/reports/roster-by-name",

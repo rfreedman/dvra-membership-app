@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from dvra.admin_accounts import AdminAccountRepository
+from dvra.accounts import AccountRepository
 from dvra.exports import timestamp_stem
 from dvra.member_list import MemberListRepository
 from dvra.reference_data import ReferenceDataRepository
@@ -65,19 +65,19 @@ def test_member_list_uses_reference_membership_types():
     assert [row["name"] for row in listed] == ["Family", "New Ham"]
 
 
-def test_username_unique_across_admin_and_manager_tables():
+def test_username_unique_across_roles():
     conn = memory_db()
-    accounts = AdminAccountRepository(conn)
-    accounts.create_admin_user("shared", "pw1")
+    accounts = AccountRepository(conn)
+    accounts.create("shared", "pw1", None, "admin")
     try:
-        accounts.create_manager("shared", "pw2", None)
+        accounts.create("shared", "pw2", None, "manager")
         raised = False
     except Exception:
         raised = True
     assert raised
-    accounts.create_manager("other", "pw3", "Pat")
+    accounts.create("other", "pw3", "Pat", "manager")
     try:
-        accounts.create_admin_user("other", "pw4")
+        accounts.create("other", "pw4", None, "readonly")
         raised = False
     except Exception:
         raised = True

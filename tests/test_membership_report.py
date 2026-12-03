@@ -25,7 +25,7 @@ def _login_manager(tmp_path: Path, username: str = "mgr", password: str = "mgrpa
     _run("GET", "/login", dsn=dsn)
     conn = sqlite3.connect(db)
     conn.execute(
-        "INSERT INTO managers (username, password_hash) VALUES (?, ?)",
+        "INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'manager')",
         (username, hash_password(password)),
     )
     conn.commit()

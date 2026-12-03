@@ -1,3 +1,3 @@
 """DVRA Membership Manager (CGI application package)."""
 
-__version__ = "1.0.3"
+__version__ = "1.0.4"

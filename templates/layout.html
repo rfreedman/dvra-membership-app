@@ -26,9 +26,46 @@
       {% if is_admin %}
       <a href="{{ url_for('/admin') }}" class="{{ 'active' if active_nav == 'admin' else '' }}">Admin</a>
       {% endif %}
-      <form class="logout-form" method="post" action="{{ url_for('/logout') }}">
-        <button type="submit">Logout</button>
-      </form>
+      <div class="user-menu" id="user-menu">
+        <button type="button" class="user-menu-trigger" id="user-menu-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="user-menu-dropdown">
+          <svg class="user-menu-trigger-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="8" r="4"/>
+            <path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>
+          </svg>
+          <span class="user-menu-name">{{ user_display_name }}</span>
+          <svg class="user-menu-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 9l6 6 6-6"/>
+          </svg>
+        </button>
+        <div class="user-menu-dropdown" id="user-menu-dropdown" role="menu" hidden>
+          <div class="user-menu-item user-menu-identity">
+            <svg class="user-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="8" r="4"/>
+              <path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>
+            </svg>
+            <span class="user-menu-identity-name">{{ user_display_name }}</span>
+          </div>
+          <a class="user-menu-item" role="menuitem" href="{{ url_for('/change-password') }}">
+            <svg class="user-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="7.5" cy="15.5" r="4"/>
+              <path d="M10.3 12.7 21 2"/>
+              <path d="M15.5 7.5 18 10"/>
+              <path d="M18 10l2.5-2.5L18 5"/>
+            </svg>
+            <span>Change Password</span>
+          </a>
+          <form class="user-menu-logout-form" method="post" action="{{ url_for('/logout') }}">
+            <button type="submit" class="user-menu-item user-menu-logout" role="menuitem">
+              <svg class="user-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                <path d="M16 17l5-5-5-5"/>
+                <path d="M21 12H9"/>
+              </svg>
+              <span>Logout</span>
+            </button>
+          </form>
+        </div>
+      </div>
       {% endif %}
     </nav>
   </div>
@@ -38,6 +75,7 @@
 </main>
 <script src="/static/scroll-panels.js"></script>
 <script src="/static/export-links.js"></script>
+<script src="/static/user-menu.js"></script>
 {{ extra_scripts_html|safe }}
 <script>
 (function () {

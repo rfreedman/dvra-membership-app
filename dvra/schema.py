@@ -15,7 +15,7 @@ from dvra.new_ham import NEW_HAM_TYPE_NAME
 from dvra.paths import SCHEMA_PATH
 
 # Bump when schema.sql or migrate_* logic changes so ensure() re-runs.
-SCHEMA_USER_VERSION = 14
+SCHEMA_USER_VERSION = 15
 
 
 def ensure(conn: sqlite3.Connection) -> None:
@@ -41,6 +41,7 @@ def ensure(conn: sqlite3.Connection) -> None:
     migrate_member_deceased(conn)
     migrate_reference_hidden(conn)
     migrate_readonly_users(conn)
+    migrate_consolidate_users(conn)
     conn.execute(f"PRAGMA user_version = {SCHEMA_USER_VERSION}")
     conn.commit()
 
@@ -242,6 +243,55 @@ def migrate_readonly_users(conn: sqlite3.Connection) -> None:
         )
         """
     )
+
+
+def migrate_consolidate_users(conn: sqlite3.Connection) -> None:
+    """Merge admin_users / managers / readonly_users into the single users table."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username VARCHAR(128) NOT NULL,
+            password_hash VARCHAR(256) NOT NULL,
+            display_name VARCHAR(256),
+            role VARCHAR(16) NOT NULL CHECK (role IN ('admin', 'manager', 'readonly')),
+            created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+            CONSTRAINT uq_user_username UNIQUE (username)
+        )
+        """
+    )
+    has_users = int(
+        conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()[0]
+    )
+    if has_users == 0:
+        # Insert in precedence order (admin first) so a username present in
+        # more than one legacy table keeps the role that authenticate() gave it.
+        for table, role, has_display in (
+            ("admin_users", "admin", False),
+            ("managers", "manager", True),
+            ("readonly_users", "readonly", True),
+        ):
+            if not sqlite_table_exists(conn, table):
+                continue
+            display_col = "display_name" if has_display else "NULL"
+            conn.execute(
+                f"""
+                INSERT OR IGNORE INTO users (username, password_hash, display_name, role)
+                SELECT username, password_hash, {display_col}, ? FROM {table}
+                """,
+                (role,),
+            )
+    for table in ("admin_users", "managers", "readonly_users"):
+        if sqlite_table_exists(conn, table):
+            conn.execute(f"DROP TABLE {table}")
+
+
+def sqlite_table_exists(conn: sqlite3.Connection, table: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+        (table,),
+    ).fetchone()
+    return row is not None
 
 
 def sqlite_table_has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:

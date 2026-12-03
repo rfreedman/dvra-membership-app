@@ -116,36 +116,47 @@ def _match_authed(method: str, path: str, ctx: RequestCtx) -> htt.Response | Non
     m = _m(path, r"/admin/membership-type/(\d+)/unhide")
     if method == "POST" and m:
         return admin_pages.handle_mt_unhide(ctx, int(m.group(1)))
+    if method == "GET" and path == "/change-password":
+        from dvra.pages import change_password
+
+        return change_password.handle_change_password_get(ctx)
+    if method == "POST" and path == "/change-password":
+        from dvra.pages import change_password
+
+        return change_password.handle_change_password_post(ctx)
     if method == "POST" and path == "/admins/create":
-        return admin_pages.handle_admin_create(ctx)
+        return admin_pages.handle_user_create(ctx, auth.ROLE_ADMIN)
     m = _m(path, r"/admins/(\d+)/password")
     if method == "POST" and m:
-        return admin_pages.handle_admin_password(ctx, int(m.group(1)))
+        return admin_pages.handle_user_password(ctx, int(m.group(1)))
+    m = _m(path, r"/admins/(\d+)/profile")
+    if method == "POST" and m:
+        return admin_pages.handle_user_profile(ctx, int(m.group(1)))
     m = _m(path, r"/admins/(\d+)/delete")
     if method == "POST" and m:
-        return admin_pages.handle_admin_delete(ctx, int(m.group(1)))
+        return admin_pages.handle_user_delete(ctx, int(m.group(1)))
     if method == "POST" and path == "/managers/create":
-        return admin_pages.handle_manager_create(ctx)
+        return admin_pages.handle_user_create(ctx, auth.ROLE_MANAGER)
     m = _m(path, r"/managers/(\d+)/password")
     if method == "POST" and m:
-        return admin_pages.handle_manager_password(ctx, int(m.group(1)))
+        return admin_pages.handle_user_password(ctx, int(m.group(1)))
     m = _m(path, r"/managers/(\d+)/profile")
     if method == "POST" and m:
-        return admin_pages.handle_manager_profile(ctx, int(m.group(1)))
+        return admin_pages.handle_user_profile(ctx, int(m.group(1)))
     m = _m(path, r"/managers/(\d+)/delete")
     if method == "POST" and m:
-        return admin_pages.handle_manager_delete(ctx, int(m.group(1)))
+        return admin_pages.handle_user_delete(ctx, int(m.group(1)))
     if method == "POST" and path == "/readonly-users/create":
-        return admin_pages.handle_readonly_create(ctx)
+        return admin_pages.handle_user_create(ctx, auth.ROLE_READONLY)
     m = _m(path, r"/readonly-users/(\d+)/password")
     if method == "POST" and m:
-        return admin_pages.handle_readonly_password(ctx, int(m.group(1)))
+        return admin_pages.handle_user_password(ctx, int(m.group(1)))
     m = _m(path, r"/readonly-users/(\d+)/profile")
     if method == "POST" and m:
-        return admin_pages.handle_readonly_profile(ctx, int(m.group(1)))
+        return admin_pages.handle_user_profile(ctx, int(m.group(1)))
     m = _m(path, r"/readonly-users/(\d+)/delete")
     if method == "POST" and m:
-        return admin_pages.handle_readonly_delete(ctx, int(m.group(1)))
+        return admin_pages.handle_user_delete(ctx, int(m.group(1)))
 
     if method == "GET" and path == "/members/export.csv":
         return member_pages.handle_members_export(ctx, "csv")

@@ -220,7 +220,7 @@ def test_public_roster_does_not_require_login(tmp_path: Path):
     # Bootstrap an admin so a login session would work if created — roster must still skip it.
     conn = sqlite3.connect(str(tmp_path / "roster.sqlite"))
     conn.execute(
-        "INSERT INTO admin_users (username, password_hash) VALUES (?, ?)",
+        "INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'admin')",
         ("admin", hash_password("admin123")),
     )
     conn.commit()

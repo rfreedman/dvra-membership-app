@@ -15,30 +15,15 @@ CREATE TABLE IF NOT EXISTS membership_types (
     CONSTRAINT uq_membership_type_name UNIQUE (name)
 );
 
-CREATE TABLE IF NOT EXISTS admin_users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    username VARCHAR(128) NOT NULL,
-    password_hash VARCHAR(256) NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
-    CONSTRAINT uq_admin_user_username UNIQUE (username)
-);
-
-CREATE TABLE IF NOT EXISTS managers (
+-- Consolidated login accounts (replaces admin_users / managers / readonly_users).
+CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username VARCHAR(128) NOT NULL,
     password_hash VARCHAR(256) NOT NULL,
     display_name VARCHAR(256),
+    role VARCHAR(16) NOT NULL CHECK (role IN ('admin', 'manager', 'readonly')),
     created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
-    CONSTRAINT uq_manager_username UNIQUE (username)
-);
-
-CREATE TABLE IF NOT EXISTS readonly_users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    username VARCHAR(128) NOT NULL,
-    password_hash VARCHAR(256) NOT NULL,
-    display_name VARCHAR(256),
-    created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
-    CONSTRAINT uq_readonly_user_username UNIQUE (username)
+    CONSTRAINT uq_user_username UNIQUE (username)
 );
 
 CREATE TABLE IF NOT EXISTS app_settings (

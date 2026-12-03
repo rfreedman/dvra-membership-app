@@ -17,11 +17,13 @@ from dvra.static_files import serve_static
 
 
 def ensure_bootstrap_admin(conn: sqlite3.Connection, settings: Settings) -> None:
-    n = int(conn.execute("SELECT COUNT(*) AS c FROM admin_users").fetchone()[0])
+    n = int(
+        conn.execute("SELECT COUNT(*) AS c FROM users WHERE role = 'admin'").fetchone()[0]
+    )
     if n > 0:
         return
     conn.execute(
-        "INSERT INTO admin_users (username, password_hash) VALUES (?, ?)",
+        "INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'admin')",
         (settings.admin_username, hash_password(settings.admin_password)),
     )
     conn.commit()

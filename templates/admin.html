@@ -154,6 +154,14 @@
     {% for au in admin_users %}
     <div class="reference-row">
       <strong>{{ au.username }}</strong>
+      <form class="inline-form" method="post" action="{{ url_for('/admins/' ~ au.id ~ '/profile') }}">
+        <label>Display name
+          <input name="display_name" value="{{ au.display_name or '' }}" maxlength="256">
+        </label>
+        <div class="inline-form-actions">
+          <button type="submit">Save profile</button>
+        </div>
+      </form>
       <form class="inline-form" method="post" action="{{ url_for('/admins/' ~ au.id ~ '/password') }}">
         <label for="admin-pw-{{ au.id }}">New password
           {{ password_input('admin-pw-' ~ au.id) }}
@@ -178,6 +186,9 @@
       </label>
       <label for="admin-create-pw">Initial password
         {{ password_input('admin-create-pw') }}
+      </label>
+      <label>Display name (optional)
+        <input name="display_name" maxlength="256">
       </label>
       <div class="inline-form-actions">
         <button type="submit">Create admin</button>

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 
+from dvra.auth import SESSION_AUTH_VERSION
 from dvra.pages.admin import handle_admin_get, handle_license_hide, handle_mt_unhide
 from dvra.pages.members import handle_member_edit, handle_member_new_post, handle_payment_new
 from dvra.reference_data import (
@@ -19,7 +20,12 @@ from tests.conftest import ensure_member_form_reference_data, insert_member, mem
 def _admin_ctx(conn: sqlite3.Connection, form: dict | None = None) -> dict:
     return {
         "conn": conn,
-        "session": {"role": "admin", "user_id": 1, "username": "admin"},
+        "session": {
+            "auth_v": SESSION_AUTH_VERSION,
+            "role": "admin",
+            "user_id": 1,
+            "username": "admin",
+        },
         "form": form or {},
         "query": {},
     }

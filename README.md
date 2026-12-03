@@ -15,13 +15,15 @@ Default database: **`var/dvra_membership.sqlite`**.
 
 ## Roles
 
-Anyone who signs in uses one of three account types. Each type is stored in its own table (`admin_users`, `managers`, `readonly_users`). At login, the app checks those tables in that order; if the same username exists in more than one, the first match wins (admin over manager over read-only).
+Anyone who signs in uses one of three account types, all stored in a single `users` table with a `role` column (`admin`, `manager`, `readonly`). Usernames are globally unique.
 
 - **Admin** — Full use of the app: members, payments, and reports, plus the **Admin** page (settings, reference data, and creating or changing accounts).
 - **Manager** — Same day-to-day work as an admin (members, payments, reports), but no Admin page and no account management.
-- **Read-only** — Can browse members and payments and run reports (including changing filters and sorts). Cannot add or edit records, create members, or open Admin.
+- **Read-only** — Can browse members and payments and run reports (including changing filters and sorts). Cannot add or edit records, create members, or open Admin. Read-only users may change their own password (User menu → Change Password).
 
-Creating an account rejects a username that already exists in any of the three tables.
+Every signed-in user can change their own password from the user menu in the header (no current password required; the new password is entered twice).
+
+> Migration note: versions before schema v15 kept each role in its own table (`admin_users`, `managers`, `readonly_users`). Upgrading migrates those rows into `users` and drops the old tables; existing sessions are logged out once (IDs are remapped), so users sign in again after the upgrade.
 
 ## Local run
 
@@ -50,8 +52,8 @@ Settings load from the process environment. If a **`.env`** file exists in the r
 | Variable | Purpose | Default |
 | --- | --- | --- |
 | `DATABASE_DSN` | SQLite DSN (`sqlite:/path/to/db`) | `sqlite:` + `var/dvra_membership.sqlite` |
-| `DVRA_ADMIN_USERNAME` | Bootstrap admin username when `admin_users` is empty | `admin` |
-| `DVRA_ADMIN_PASSWORD` | Bootstrap admin password when `admin_users` is empty | `admin123` |
+| `DVRA_ADMIN_USERNAME` | Bootstrap admin username when no admin account exists | `admin` |
+| `DVRA_ADMIN_PASSWORD` | Bootstrap admin password when no admin account exists | `admin123` |
 | `DVRA_DISPLAY_ERRORS` | Include a traceback in HTTP 500 responses (`1` / `true` / `yes` / `on`) | off |
 | `DVRA_SESSION_COOKIE` | Session cookie name | `dvra_session` |
 | `DVRA_SESSION_MAX_AGE` | Session cookie Max-Age in seconds | `86400` (24 hours) |

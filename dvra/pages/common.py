@@ -25,11 +25,17 @@ def html_page(
     active_nav: str = "",
 ) -> htt.Response:
     session: dict[str, Any] = ctx["session"] if ctx is not None else {}
+    user_display_name = ""
+    if ctx is not None and auth.is_logged_in(session):
+        user_display_name = (
+            auth.display_name_for(ctx["conn"], session) or str(session.get("username") or "")
+        )
     body = view.wrap_html(
         inner,
         title,
         authenticated=auth.is_logged_in(session),
         is_admin=auth.is_admin(session),
+        user_display_name=user_display_name,
         active_nav=active_nav,
         extra_head_html=extra_head,
         extra_scripts_html=extra_scripts,
