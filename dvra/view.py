@@ -2,15 +2,42 @@
 
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from dvra import __version__
 from dvra.http import app_base, url_for
-from dvra.paths import TEMPLATE_DIR
+from dvra.paths import STATIC_DIR, TEMPLATE_DIR
 
 _env: Environment | None = None
+
+# filename -> (mtime, fingerprint); re-hashed when the file changes so both
+# per-request CGI and the long-running dev server always emit current URLs.
+_fingerprints: dict[str, tuple[float, str]] = {}
+
+
+def static_url(filename: str) -> str:
+    """Versioned URL for a file in static/.
+
+    The `?v=` fingerprint is derived from the file's content, so any edit
+    produces a new URL and browsers fetch it immediately instead of serving
+    a stale cached copy.
+    """
+    path = STATIC_DIR / filename
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        # Missing file: fall back to an unversioned URL (serving 404s anyway).
+        return f"{app_base()}/static/{filename}"
+    cached = _fingerprints.get(filename)
+    if cached is None or cached[0] != mtime:
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()[:8]
+        _fingerprints[filename] = (mtime, digest)
+    else:
+        digest = cached[1]
+    return f"{app_base()}/static/{filename}?v={digest}"
 
 
 def env() -> Environment:
@@ -21,6 +48,7 @@ def env() -> Environment:
             autoescape=select_autoescape(["html", "xml"]),
         )
         _env.globals["url_for"] = url_for
+        _env.globals["static_url"] = static_url
         _env.globals["app_version"] = __version__
     return _env
 

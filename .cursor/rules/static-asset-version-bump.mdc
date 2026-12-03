@@ -1,0 +1,17 @@
+---
+description: Suggest bumping the app version whenever any file under static/ is changed
+globs: static/**
+alwaysApply: false
+---
+
+# Bump the app version when static assets change
+
+When a change adds, removes, or modifies any file under `static/` (CSS, JS, or images):
+
+- **Suggest updating `__version__`** in `dvra/__init__.py` (bump the patch component, e.g. `1.0.4` → `1.0.5`) so the release that carries the asset change is identifiable.
+
+Context:
+
+- Static asset URLs are content-fingerprinted via `static_url()` in `dvra/view.py`, so browser cache busting happens automatically — the version bump is **not** needed for caching.
+- The version is displayed to users in the header badge (`v{{ app_version }}` in `templates/layout.html`); bumping it keeps that badge a meaningful signal that a visible change shipped.
+- Mention the suggestion in the summary of any change that touches `static/`, even when the bump is not part of the change itself.

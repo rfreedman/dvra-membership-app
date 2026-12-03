@@ -51,6 +51,7 @@ def test_cgi_serves_static_path_info(tmp_path: Path):
     status, headers, body = _run("GET", "/static/style.css", dsn=dsn)
     assert status == 200
     assert "text/css" in headers.get("content-type", "")
+    assert headers.get("cache-control") == "public, max-age=31536000, immutable"
     assert b"{" in body or b"." in body
     status, headers, body = _run("GET", "/static/../index.py", dsn=dsn)
     assert status == 404
@@ -673,3 +674,46 @@ def test_readonly_can_change_own_password(tmp_path: Path):
     )
     assert status == 303
     assert b"Invalid" not in body
+
+
+def test_pages_reference_fingerprinted_static_urls(tmp_path: Path):
+    dsn = "sqlite:" + str(tmp_path / "t.sqlite")
+    status, headers, _ = _run("POST", "/login", body="username=admin&password=admin123", dsn=dsn)
+    assert status == 303
+    cookie = f"dvra_session={_session_id(headers)}"
+
+    status, headers, body = _run("GET", "/", cookie=cookie, dsn=dsn)
+    assert status == 200
+    assert b'href="/static/style.css?v=' in body
+    assert b'src="/static/user-menu.js?v=' in body
+    assert b'src="/static/w2zq-site-icon-gold.png?v=' in body
+
+
+def test_static_url_fingerprint_changes_with_content(tmp_path: Path, monkeypatch):
+    from dvra import view
+
+    static_dir = tmp_path / "static"
+    static_dir.mkdir()
+    asset = static_dir / "style.css"
+    asset.write_text("body { color: red; }", encoding="utf-8")
+    monkeypatch.setattr(view, "STATIC_DIR", static_dir)
+    view._fingerprints.clear()
+
+    first = view.static_url("style.css")
+    assert first.startswith("/static/style.css?v=")
+    assert len(first.split("?v=")[1]) == 8
+
+    # Same content: fingerprint is memoized and stable.
+    assert view.static_url("style.css") == first
+
+    # Content change: new fingerprint (force an mtime change to defeat coarse
+    # filesystem timestamps).
+    asset.write_text("body { color: blue; }", encoding="utf-8")
+    mtime = asset.stat().st_mtime
+    os.utime(asset, (mtime + 2, mtime + 2))
+    second = view.static_url("style.css")
+    assert second != first
+    assert second.startswith("/static/style.css?v=")
+
+    # Missing file: falls back to an unversioned URL.
+    assert view.static_url("no-such.js") == "/static/no-such.js"

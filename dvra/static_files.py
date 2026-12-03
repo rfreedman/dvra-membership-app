@@ -41,5 +41,7 @@ def serve_static(path_info: str) -> htt.Response:
     r = htt.Response(status=200, body=body)
     r.set_header("Content-Type", ctype)
     r.set_header("Content-Length", str(len(body)))
-    r.set_header("Cache-Control", "public, max-age=3600")
+    # Assets are referenced with content fingerprints (see dvra.view.static_url),
+    # so unchanged files may cache indefinitely; edits produce a brand-new URL.
+    r.set_header("Cache-Control", "public, max-age=31536000, immutable")
     return r
